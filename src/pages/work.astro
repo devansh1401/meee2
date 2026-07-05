@@ -1,0 +1,57 @@
+---
+import Base from "../layouts/Base.astro";
+
+const roles = [
+  {
+    dates: "jan 2026 – present",
+    title: "software engineer, traycer",
+    place: "san francisco · remote",
+    summary: "teaching ai agents not to mess up.",
+  },
+  {
+    dates: "jul 2025 – dec 2025",
+    title: "system development engineer intern, amazon",
+    place: "gurugram, india",
+    summary:
+      "worked with the payments storage team on lumos, a secure vault — built a batch redrive automation system for payment processing infrastructure, replacing legacy manual processes for high-volume transactions.",
+  },
+  {
+    dates: "may 2025 – sep 2025",
+    title: "open source developer, google summer of code (jlab)",
+    place: "remote",
+    summary:
+      "contributed to ents, a large-scale environmental sensor network platform for a research group at uc santa cruz.",
+  },
+  {
+    dates: "may 2024 – may 2025",
+    title: "founding engineer, leapflow (now mocha)",
+    place: "san francisco · remote",
+    summary:
+      "developed a framework that generates uis from backend logic, enabling rapid creation of enterprise applications without traditional frontend development.",
+  },
+  {
+    dates: "jul 2024 – dec 2024",
+    title: "software development engineer intern, magicslides",
+    place: "bangalore, india · remote",
+    summary:
+      "built and integrated features for an app with 1.4m+ users, focusing on ui/ux improvements and system architecture.",
+  },
+];
+---
+
+<Base title="work — devansh kukreja">
+  <h1>work</h1>
+  <p class="muted"><em>where i've been so far.</em></p>
+
+  <ul class="role-list">
+    {
+      roles.map((role) => (
+        <li>
+          <span class="role-dates">{role.dates} · {role.place}</span>
+          <h3 class="role-title">{role.title}</h3>
+          <p>{role.summary}</p>
+        </li>
+      ))
+    }
+  </ul>
+</Base>
