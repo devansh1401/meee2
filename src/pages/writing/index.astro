@@ -14,6 +14,7 @@ const formatDate = (date: Date) =>
 
 <Base title="writing — devansh kukreja">
   <h1>writing</h1>
+  <p class="page-intro">essays and other scribbles.</p>
 
   {
     posts.length === 0 ? (
@@ -21,7 +22,7 @@ const formatDate = (date: Date) =>
         <em>nothing here yet — the first essay is on its way.</em>
       </p>
     ) : (
-      <ul class="entry-list">
+      <ul class="entry-list compact">
         {posts.map((post) => (
           <li>
             <a class="entry-title" href={`/writing/${post.id}`}>{post.data.title}</a>

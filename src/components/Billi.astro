@@ -1,0 +1,192 @@
+---
+// billi: a tiny pixel cat that lives on the site. She runs to wherever you
+// click or tap — same on desktop and phone. Gets bored, scratches,
+// and falls asleep when you leave her alone. Sprite + animation logic
+// adapted from the public-domain oneko.js (github.com/adryd325/oneko.js),
+// itself from the 1989 "Neko" desktop pet. Sits out for users who prefer
+// reduced motion.
+---
+
+<script>
+  const SPRITE = "/billi.gif";
+  const SIZE = 32; // sprite frame size in px
+  const SPEED = 10; // px per tick while chasing
+  const TICK_MS = 100;
+
+  const SPRITES: Record<string, [number, number][]> = {
+    idle: [[-3, -3]],
+    alert: [[-7, -3]],
+    scratchSelf: [[-5, 0], [-6, 0], [-7, 0]],
+    scratchWallN: [[0, 0], [0, -1]],
+    scratchWallS: [[-7, -1], [-6, -2]],
+    scratchWallE: [[-2, -2], [-2, -3]],
+    scratchWallW: [[-4, 0], [-4, -1]],
+    tired: [[-3, -2]],
+    sleeping: [[-2, 0], [-2, -1]],
+    N: [[-1, -2], [-1, -3]],
+    NE: [[0, -2], [0, -3]],
+    E: [[-3, 0], [-3, -1]],
+    SE: [[-5, -1], [-5, -2]],
+    S: [[-6, -3], [-7, -2]],
+    SW: [[-5, -3], [-6, -1]],
+    W: [[-4, -2], [-4, -3]],
+    NW: [[-1, 0], [-1, -1]],
+  };
+
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const w = window as unknown as { __billi?: boolean };
+
+  function spawnCat() {
+    const cat = document.createElement("div");
+    cat.id = "billi";
+    cat.ariaHidden = "true";
+    Object.assign(cat.style, {
+      width: `${SIZE}px`,
+      height: `${SIZE}px`,
+      position: "fixed",
+      left: "0",
+      top: "0",
+      zIndex: "2147483647",
+      pointerEvents: "none",
+      imageRendering: "pixelated",
+      backgroundImage: `url(${SPRITE})`,
+    });
+    document.body.appendChild(cat);
+
+    let catX = SIZE;
+    let catY = SIZE;
+    let targetX = catX;
+    let targetY = catY;
+    let frame = 0;
+    let idleTime = 0;
+    let idleAnimation: string | null = null;
+    let idleFrame = 0;
+    let lastTick = 0;
+    let raf = 0;
+
+    const setSprite = (name: string, f: number) => {
+      const [sx, sy] = SPRITES[name][f % SPRITES[name].length];
+      cat.style.backgroundPosition = `${sx * SIZE}px ${sy * SIZE}px`;
+    };
+
+    const render = () => {
+      cat.style.transform = `translate(${catX - SIZE / 2}px, ${catY - SIZE / 2}px)`;
+    };
+
+    const resetIdle = () => {
+      idleAnimation = null;
+      idleFrame = 0;
+    };
+
+    const idle = () => {
+      idleTime++;
+      // Occasionally pick an idle animation once the cat has settled.
+      if (idleTime > 10 && Math.random() < 0.005 && idleAnimation === null) {
+        const available = ["sleeping", "scratchSelf"];
+        if (catX < SIZE) available.push("scratchWallW");
+        if (catY < SIZE) available.push("scratchWallN");
+        if (catX > window.innerWidth - SIZE) available.push("scratchWallE");
+        if (catY > window.innerHeight - SIZE) available.push("scratchWallS");
+        idleAnimation = available[Math.floor(Math.random() * available.length)];
+      }
+      switch (idleAnimation) {
+        case "sleeping":
+          if (idleFrame < 8) {
+            setSprite("tired", 0);
+            break;
+          }
+          setSprite("sleeping", Math.floor(idleFrame / 4));
+          if (idleFrame > 192) resetIdle();
+          break;
+        case "scratchSelf":
+        case "scratchWallN":
+        case "scratchWallS":
+        case "scratchWallE":
+        case "scratchWallW":
+          setSprite(idleAnimation, idleFrame);
+          if (idleFrame > 9) resetIdle();
+          break;
+        default:
+          setSprite("idle", 0);
+          return;
+      }
+      idleFrame++;
+    };
+
+    const tick = () => {
+      frame++;
+      const dx = catX - targetX;
+      const dy = catY - targetY;
+      const distance = Math.hypot(dx, dy);
+
+      if (distance < SPEED || distance < SIZE * 1.5) {
+        idle();
+        return;
+      }
+
+      idleAnimation = null;
+      idleFrame = 0;
+      if (idleTime > 1) {
+        setSprite("alert", 0);
+        // Linger in alert for a moment before dashing off.
+        idleTime = Math.min(idleTime, 7) - 1;
+        return;
+      }
+      idleTime = 0;
+
+      let direction = dy / distance > 0.5 ? "N" : dy / distance < -0.5 ? "S" : "";
+      direction += dx / distance > 0.5 ? "W" : dx / distance < -0.5 ? "E" : "";
+      setSprite(direction || "idle", frame);
+
+      catX -= (dx / distance) * SPEED;
+      catY -= (dy / distance) * SPEED;
+      catX = Math.min(Math.max(SIZE / 2, catX), window.innerWidth - SIZE / 2);
+      catY = Math.min(Math.max(SIZE / 2, catY), window.innerHeight - SIZE / 2);
+      render();
+    };
+
+    const loop = (now: number) => {
+      if (now - lastTick > TICK_MS) {
+        lastTick = now;
+        tick();
+      }
+      raf = requestAnimationFrame(loop);
+    };
+
+    // The cat only moves on a deliberate click/tap — same behaviour on
+    // desktop and phone. "click" (not pointerdown) so touches that turn
+    // into scrolls or drags don't send her running.
+    const onClick = (e: MouseEvent) => {
+      targetX = e.clientX;
+      targetY = e.clientY;
+    };
+
+    document.addEventListener("click", onClick, { passive: true });
+    render();
+    setSprite("idle", 0);
+    raf = requestAnimationFrame(loop);
+
+    // The body is swapped on client-side navigation; carry the cat over.
+    document.addEventListener("astro:page-load", () => {
+      if (!cat.isConnected) document.body.appendChild(cat);
+    });
+
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener("click", onClick);
+      cat.remove();
+    };
+  }
+
+  // Mount once per browsing session (this script re-runs on every
+  // client-side navigation).
+  if (!w.__billi && !reducedMotion.matches) {
+    w.__billi = true;
+    let despawn = spawnCat();
+    // Respect a live switch to reduced motion.
+    reducedMotion.addEventListener("change", (e) => {
+      if (e.matches) despawn();
+      else despawn = spawnCat();
+    });
+  }
+</script>

@@ -1,0 +1,141 @@
+---
+// A tiny live radio. Gentle lofi / instrumental streams (all verified https,
+// from the open radio-browser.info directory), played through a single audio
+// element kept on `window` so it survives client-side navigation. play() is
+// called synchronously on your click so the browser always honours it; a dead
+// stream falls through to the next, and the static track in public/audio/ is
+// the last resort so the toggle always works. Edit STATIONS to change it.
+---
+
+<button id="music-toggle" type="button" aria-pressed="false" title="play the radio">
+  ♪ <span data-label>radio</span>
+</button>
+
+<script>
+  const STATIONS = [
+    { url: "https://ice5.somafm.com/groovesalad-128-mp3", credit: "somafm — groove salad" },
+    { url: "https://stream.epic-piano.com/chillout-piano", credit: "epic piano — chillout" },
+    { url: "https://stream.epic-lounge.com/sleep-meditation", credit: "epic lounge — sleep & meditation" },
+    { url: "https://ice6.somafm.com/dronezone-128-mp3", credit: "somafm — drone zone" },
+    { url: "/audio/theme.mp3", credit: "gymnopédie no. 1 — satie, perf. kevin macleod (cc by 3.0)", loop: true },
+  ];
+  const VOLUME = 0.25;
+  const FADE_MS = 2000;
+  const CONNECT_TIMEOUT_MS = 8000;
+
+  // A single radio that persists across client-side navigation. Living on
+  // `window` means the same audio element (and its playback) survives when
+  // Astro swaps the page, and re-running this script just re-binds to it.
+  type Radio = {
+    audio: HTMLAudioElement;
+    want: boolean; // does the user want it playing?
+    credit: string;
+    fadeFrame: number;
+    connectTimer: number;
+  };
+  const w = window as unknown as { __radio?: Radio; __radioBound?: boolean };
+  const radio: Radio = (w.__radio ??= {
+    audio: Object.assign(new Audio(), { preload: "none" }),
+    want: false,
+    credit: "play the radio",
+    fadeFrame: 0,
+    connectTimer: 0,
+  });
+  const { audio } = radio;
+
+  function fadeTo(target: number, onDone?: () => void) {
+    cancelAnimationFrame(radio.fadeFrame);
+    const from = audio.volume;
+    const start = performance.now();
+    const step = (now: number) => {
+      const t = Math.min((now - start) / FADE_MS, 1);
+      // Clamp — floating-point drift can nudge the value just outside [0,1],
+      // which would throw on assignment.
+      audio.volume = Math.min(1, Math.max(0, from + (target - from) * t));
+      if (t < 1) radio.fadeFrame = requestAnimationFrame(step);
+      else onDone?.();
+    };
+    radio.fadeFrame = requestAnimationFrame(step);
+  }
+
+  function syncButton(text?: string) {
+    const button = document.getElementById("music-toggle");
+    if (!button) return;
+    const playing = radio.want && !audio.paused;
+    button.setAttribute("aria-pressed", String(radio.want));
+    button.setAttribute("title", radio.credit);
+    button.querySelector("[data-label]")!.textContent =
+      text ?? (playing ? "playing" : "radio");
+  }
+
+  // Point the element at station `i` and play. On failure advance to the next;
+  // the element is already user-activated, so follow-up play() calls are fine.
+  function playStation(i: number) {
+    if (!radio.want) return;
+    if (i >= STATIONS.length) {
+      radio.want = false;
+      syncButton();
+      return;
+    }
+    const station = STATIONS[i];
+    clearTimeout(radio.connectTimer);
+    radio.connectTimer = window.setTimeout(() => playStation(i + 1), CONNECT_TIMEOUT_MS);
+
+    const cleanup = () => {
+      clearTimeout(radio.connectTimer);
+      audio.removeEventListener("playing", onPlaying);
+      audio.removeEventListener("error", onError);
+    };
+    const onPlaying = () => {
+      cleanup();
+      if (!radio.want) {
+        audio.pause();
+        return;
+      }
+      radio.credit = `live radio: ${station.credit}`;
+      audio.volume = 0;
+      fadeTo(VOLUME);
+      syncButton();
+    };
+    const onError = () => {
+      cleanup();
+      playStation(i + 1);
+    };
+
+    audio.addEventListener("playing", onPlaying);
+    audio.addEventListener("error", onError);
+    audio.loop = station.loop ?? false;
+    audio.src = station.url;
+    audio.play().catch(() => {
+      // Autoplay blocked (no user gesture yet) — stay off cleanly.
+      cleanup();
+      radio.want = false;
+      syncButton();
+    });
+  }
+
+  function toggle() {
+    radio.want = !radio.want;
+    if (radio.want) {
+      syncButton("tuning…");
+      playStation(0);
+    } else {
+      clearTimeout(radio.connectTimer);
+      fadeTo(0, () => audio.pause());
+      syncButton();
+    }
+  }
+
+  // Bind global listeners once — this script re-runs on every client-side
+  // navigation, so guard against stacking duplicate handlers (which would
+  // fire toggle() twice per click and cancel it out).
+  if (!w.__radioBound) {
+    w.__radioBound = true;
+    document.addEventListener("click", (e) => {
+      if ((e.target as Element).closest("#music-toggle")) toggle();
+    });
+    // Re-bind the button's visible state after each navigation.
+    document.addEventListener("astro:page-load", () => syncButton());
+  }
+  syncButton();
+</script>
