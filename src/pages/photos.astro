@@ -1,0 +1,34 @@
+---
+import Base from "../layouts/Base.astro";
+import { CircularGallery } from "../components/CircularGallery";
+
+// Placeholder photos — replace with your own: drop images into public/photos/
+// and change these entries to { image: "/photos/your-photo.jpg", text: "caption" }.
+const photos = [
+  { image: "https://picsum.photos/seed/11/900/1200", text: "placeholder one" },
+  { image: "https://picsum.photos/seed/22/900/1200", text: "placeholder two" },
+  { image: "https://picsum.photos/seed/33/900/1200", text: "placeholder three" },
+  { image: "https://picsum.photos/seed/44/900/1200", text: "placeholder four" },
+  { image: "https://picsum.photos/seed/55/900/1200", text: "placeholder five" },
+  { image: "https://picsum.photos/seed/66/900/1200", text: "placeholder six" },
+];
+---
+
+<Base title="photos — devansh kukreja">
+  <h1>photos</h1>
+  <p class="page-intro">moments i captured. drag to wander.</p>
+
+  <div class="gallery-bleed">
+    <CircularGallery client:load items={photos} bend={3} borderRadius={0.05} scrollEase={0.05} />
+  </div>
+</Base>
+
+<style>
+  /* Break out of the text column: the gallery gets the full viewport width. */
+  .gallery-bleed {
+    width: 100vw;
+    margin-left: calc(50% - 50vw);
+    height: 62vh;
+    min-height: 340px;
+  }
+</style>

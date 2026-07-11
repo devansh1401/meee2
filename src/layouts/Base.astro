@@ -35,6 +35,7 @@ const path = Astro.url.pathname;
       <nav>
         <a href="/work" aria-current={path.startsWith("/work") ? "page" : undefined}>work</a>
         <a href="/projects" aria-current={path.startsWith("/projects") ? "page" : undefined}>projects</a>
+        <a href="/photos" aria-current={path.startsWith("/photos") ? "page" : undefined}>photos</a>
         <a href="/writing" aria-current={path.startsWith("/writing") ? "page" : undefined}>writing</a>
         <MusicToggle />
       </nav>
