@@ -18,6 +18,7 @@ const {
   description = "devansh kukreja — software engineer. projects, work, and writing.",
 } = Astro.props;
 const path = Astro.url.pathname;
+const isHome = path === "/";
 ---
 
 <!doctype html>
@@ -30,15 +31,24 @@ const path = Astro.url.pathname;
     <ClientRouter />
   </head>
   <body>
-    <header class="site-header">
-      <a class="name" href="/">devansh kukreja</a>
-      <nav>
-        <a href="/work" aria-current={path.startsWith("/work") ? "page" : undefined}>work</a>
-        <a href="/projects" aria-current={path.startsWith("/projects") ? "page" : undefined}>projects</a>
-        <a href="/photos" aria-current={path.startsWith("/photos") ? "page" : undefined}>photos</a>
-        <a href="/writing" aria-current={path.startsWith("/writing") ? "page" : undefined}>writing</a>
-        <MusicToggle />
-      </nav>
+    <header class="site-header" data-home={isHome ? "" : undefined}>
+      {
+        isHome ? (
+          <Fragment>
+            <a class="name" href="/">devansh kukreja</a>
+            <nav>
+              <a href="/work" aria-current={path.startsWith("/work") ? "page" : undefined}>work</a>
+              <a href="/projects" aria-current={path.startsWith("/projects") ? "page" : undefined}>projects</a>
+              <a href="/photos" aria-current={path.startsWith("/photos") ? "page" : undefined}>photos</a>
+              <a href="/writing" aria-current={path.startsWith("/writing") ? "page" : undefined}>writing</a>
+              <a href="/guestbook" aria-current={path.startsWith("/guestbook") ? "page" : undefined}>guestbook</a>
+              <MusicToggle />
+            </nav>
+          </Fragment>
+        ) : (
+          <a class="back-link" href="/" data-back aria-label="go back">← back</a>
+        )
+      }
     </header>
     <main>
       <slot />
@@ -50,5 +60,23 @@ const path = Astro.url.pathname;
       <a href="https://www.linkedin.com/in/devansh-kukreja/">linkedin</a>
     </footer>
     <Billi />
+    <script>
+      // The inner-page back button. It's a real <a href="/"> so it always
+      // works and degrades to "home" without JS. Once the visitor has moved
+      // within the site (any client-side navigation flips this flag), the
+      // button instead steps back to where they came from. A fresh deep-link
+      // with no in-site history falls through to home.
+      document.addEventListener("astro:after-swap", () => {
+        sessionStorage.setItem("internal-nav", "1");
+      });
+      document.addEventListener("click", (e) => {
+        const back = (e.target as Element).closest("[data-back]");
+        if (!back) return;
+        if (sessionStorage.getItem("internal-nav")) {
+          e.preventDefault();
+          history.back();
+        }
+      });
+    </script>
   </body>
 </html>

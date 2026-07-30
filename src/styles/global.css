@@ -162,6 +162,18 @@ hr {
   color: var(--ink);
 }
 
+.site-header .back-link {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  text-decoration: none;
+  color: var(--muted);
+  transition: color 150ms ease;
+}
+
+.site-header .back-link:hover {
+  color: var(--ink);
+}
+
 .site-footer {
   margin-top: 4rem;
   padding-top: 1.5rem;

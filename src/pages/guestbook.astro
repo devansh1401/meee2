@@ -1,0 +1,12 @@
+---
+import Base from "../layouts/Base.astro";
+import Guestbook from "../components/Guestbook.tsx";
+---
+
+<Base title="guestbook — devansh kukreja">
+  <h1>guestbook</h1>
+  <p class="page-intro">leave a note — a hello, a thought, a hi from wherever you are.</p>
+
+
+  <Guestbook client:load />
+</Base>
