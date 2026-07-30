@@ -13,10 +13,10 @@
 
 <script>
   const STATIONS = [
-    { url: "https://ice5.somafm.com/groovesalad-128-mp3", credit: "somafm — groove salad" },
     { url: "https://stream.epic-piano.com/chillout-piano", credit: "epic piano — chillout" },
     { url: "https://stream.epic-lounge.com/sleep-meditation", credit: "epic lounge — sleep & meditation" },
     { url: "https://ice6.somafm.com/dronezone-128-mp3", credit: "somafm — drone zone" },
+    { url: "https://ice5.somafm.com/groovesalad-128-mp3", credit: "somafm — groove salad" },
     { url: "/audio/theme.mp3", credit: "gymnopédie no. 1 — satie, perf. kevin macleod (cc by 3.0)", loop: true },
   ];
   const VOLUME = 0.25;
@@ -70,6 +70,9 @@
 
   // Point the element at station `i` and play. On failure advance to the next;
   // the element is already user-activated, so follow-up play() calls are fine.
+  // Each station resolves exactly once — either it starts playing, or it hands
+  // off to the next — so a failing stream can never dead-end the chain before
+  // the local fallback.
   function playStation(i: number) {
     if (!radio.want) return;
     if (i >= STATIONS.length) {
@@ -79,14 +82,25 @@
     }
     const station = STATIONS[i];
     clearTimeout(radio.connectTimer);
-    radio.connectTimer = window.setTimeout(() => playStation(i + 1), CONNECT_TIMEOUT_MS);
 
+    let settled = false;
     const cleanup = () => {
       clearTimeout(radio.connectTimer);
       audio.removeEventListener("playing", onPlaying);
       audio.removeEventListener("error", onError);
     };
+    // Advance to the next station, guarded so the multiple signals that can
+    // report one failure (error event, connect timeout, play() rejection)
+    // only move us forward once.
+    const next = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      playStation(i + 1);
+    };
     const onPlaying = () => {
+      if (settled) return;
+      settled = true;
       cleanup();
       if (!radio.want) {
         audio.pause();
@@ -97,20 +111,29 @@
       fadeTo(VOLUME);
       syncButton();
     };
-    const onError = () => {
-      cleanup();
-      playStation(i + 1);
-    };
+    const onError = () => next();
 
+    radio.connectTimer = window.setTimeout(next, CONNECT_TIMEOUT_MS);
     audio.addEventListener("playing", onPlaying);
     audio.addEventListener("error", onError);
     audio.loop = station.loop ?? false;
     audio.src = station.url;
-    audio.play().catch(() => {
-      // Autoplay blocked (no user gesture yet) — stay off cleanly.
-      cleanup();
-      radio.want = false;
-      syncButton();
+    audio.play().catch((err) => {
+      // Swapping src to advance stations (or pausing on toggle-off) rejects
+      // the in-flight play() with AbortError — that's expected, ignore it.
+      if (err?.name === "AbortError") return;
+      // NotAllowedError means the browser blocked playback outright (no user
+      // gesture) — nothing will play, so stop cleanly.
+      if (err?.name === "NotAllowedError") {
+        settled = true;
+        cleanup();
+        radio.want = false;
+        syncButton();
+        return;
+      }
+      // Any other rejection is this stream failing to load (e.g. a 403) —
+      // fall through to the next station.
+      next();
     });
   }
 
