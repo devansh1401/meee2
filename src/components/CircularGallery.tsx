@@ -29,7 +29,14 @@ interface CircularGalleryProps {
   scrollSpeed?: number;
   /** Easing factor for the scroll animation (lower is smoother). */
   scrollEase?: number;
+  /** Fired when an image is tapped (not dragged), with its index in `items`. */
+  onItemClick?: (index: number) => void;
 }
+
+/** How far a pointer may move and still count as a tap rather than a drag. */
+const TAP_SLOP = 8;
+/** How long a press may last and still count as a tap. */
+const TAP_MAX_MS = 500;
 
 function debounce<T extends (...args: never[]) => void>(func: T, wait: number) {
   let timeout: ReturnType<typeof setTimeout>;
@@ -52,6 +59,10 @@ function autoBind(instance: object) {
   });
 }
 
+// On-screen size of the gallery captions, in CSS px. Sits just under the
+// site's 14px body so the captions read as secondary to the photos.
+const TITLE_TARGET_PX = 13;
+
 function createTextTexture(
   gl: OGLRenderingContext,
   text: string,
@@ -63,7 +74,11 @@ function createTextTexture(
   context.font = font;
   const metrics = context.measureText(text);
   const textWidth = Math.ceil(metrics.width);
-  const textHeight = Math.ceil(parseInt(font, 10) * 1.2);
+  // The shorthand is weight-first ("400 28px ..."), so parseInt would read the
+  // weight (400) and build a canvas ~17x taller than the glyphs. The mesh is
+  // scaled by this texture's aspect, which rendered captions as specks.
+  const fontSize = Number(font.match(/(\d+(?:\.\d+)?)px/)?.[1] ?? 30);
+  const textHeight = Math.ceil(fontSize * 1.2);
   canvas.width = textWidth + 20;
   canvas.height = textHeight + 20;
   context.font = font;
@@ -84,6 +99,7 @@ class Title {
   text: string;
   textColor: string;
   font: string;
+  screenHeight: number;
   mesh!: Mesh;
 
   constructor({
@@ -93,6 +109,7 @@ class Title {
     text,
     textColor,
     font,
+    screenHeight,
   }: {
     gl: OGLRenderingContext;
     plane: Mesh;
@@ -100,6 +117,7 @@ class Title {
     text: string;
     textColor: string;
     font: string;
+    screenHeight: number;
   }) {
     autoBind(this);
     this.gl = gl;
@@ -108,6 +126,7 @@ class Title {
     this.text = text;
     this.textColor = textColor;
     this.font = font;
+    this.screenHeight = screenHeight;
     this.createMesh();
   }
 
@@ -146,10 +165,30 @@ class Title {
     });
     this.mesh = new Mesh(this.gl, { geometry, program });
     const aspect = width / height;
-    const textHeight = this.plane.scale.y * 0.15;
+
+    // NOTE: this runs from the Media constructor, BEFORE its onResize, so
+    // plane.scale.y is still 1 here. The mesh is parented to the plane, so the
+    // real size comes from inheriting the parent's scale later. Everything
+    // below is therefore a RATIO of photo height, not a world size.
+
+    // A fixed ratio tied caption size to window height (the canvas is 52vh),
+    // so the same caption read 13px on a desktop and 10px on a small phone.
+    // Solve for the ratio that puts it at a constant size instead.
+    const fontSize = Number(this.font.match(/(\d+(?:\.\d+)?)px/)?.[1] ?? 30);
+    const planeScreenH = this.screenHeight * 0.6; // planes are 900/1500 of it
+    // The texture is taller than its glyphs (padding), so scale the box up by
+    // the same ratio to land the glyphs themselves on target.
+    const capBoxPx = (TITLE_TARGET_PX * height) / fontSize;
+    const ratio = Math.min(Math.max(capBoxPx / planeScreenH, 0.05), 0.13);
+
+    const textHeight = this.plane.scale.y * ratio;
     const textWidth = textHeight * aspect;
     this.mesh.scale.set(textWidth, textHeight, 1);
-    this.mesh.position.y = -this.plane.scale.y * 0.5 - textHeight * 0.5 - 0.05;
+    // Proportional, not a fixed 0.05: the texture carries its own padding, so
+    // a constant offset lets the gap shrink with the caption and the words
+    // creep up under the photo.
+    this.mesh.position.y =
+      -this.plane.scale.y * 0.5 - textHeight * 0.5 - this.plane.scale.y * 0.03;
     this.mesh.setParent(this.plane);
   }
 }
@@ -325,6 +364,7 @@ class Media {
       text: this.text,
       textColor: this.textColor,
       font: this.font,
+      screenHeight: this.screen.height,
     });
   }
 
@@ -421,6 +461,11 @@ class App {
   medias!: Media[];
   isDown = false;
   start = 0;
+  downX = 0;
+  downY = 0;
+  downAt = 0;
+  dragged = false;
+  onItemClick?: (index: number) => void;
   screen!: { width: number; height: number };
   viewport!: { width: number; height: number };
   raf!: number;
@@ -435,6 +480,7 @@ class App {
       font,
       scrollSpeed,
       scrollEase,
+      onItemClick,
     }: {
       items?: GalleryItem[];
       bend: number;
@@ -443,10 +489,12 @@ class App {
       font: string;
       scrollSpeed: number;
       scrollEase: number;
+      onItemClick?: (index: number) => void;
     },
   ) {
     this.container = container;
     this.scrollSpeed = scrollSpeed;
+    this.onItemClick = onItemClick;
     this.scroll = { ease: scrollEase, current: 0, target: 0, last: 0 };
     this.onCheckDebounce = debounce(this.onCheck.bind(this), 200);
 
@@ -522,19 +570,72 @@ class App {
   onTouchDown(e: MouseEvent | TouchEvent) {
     this.isDown = true;
     this.scroll.position = this.scroll.current;
-    this.start = "touches" in e ? e.touches[0].clientX : e.clientX;
+    const p = "touches" in e ? e.touches[0] : e;
+    this.start = p.clientX;
+    this.downX = p.clientX;
+    this.downY = p.clientY;
+    this.downAt = performance.now();
+    this.dragged = false;
   }
 
   onTouchMove(e: MouseEvent | TouchEvent) {
     if (!this.isDown) return;
-    const x = "touches" in e ? e.touches[0].clientX : e.clientX;
-    const distance = (this.start - x) * (this.scrollSpeed * 0.025);
+    const p = "touches" in e ? e.touches[0] : e;
+    // A few px of slop so a slightly shaky tap still counts as a tap.
+    if (Math.hypot(p.clientX - this.downX, p.clientY - this.downY) > TAP_SLOP) {
+      this.dragged = true;
+    }
+    const distance = (this.start - p.clientX) * (this.scrollSpeed * 0.025);
     this.scroll.target = (this.scroll.position ?? 0) + distance;
   }
 
-  onTouchUp() {
+  onTouchUp(e?: MouseEvent | TouchEvent) {
+    const wasDown = this.isDown;
     this.isDown = false;
     this.onCheck();
+    if (!wasDown || this.dragged || !this.onItemClick) return;
+    if (performance.now() - this.downAt > TAP_MAX_MS) return;
+    const p =
+      e && "changedTouches" in e ? e.changedTouches[0] : (e as MouseEvent | undefined);
+    const index = this.mediaIndexAt(
+      p?.clientX ?? this.downX,
+      p?.clientY ?? this.downY,
+    );
+    if (index >= 0) this.onItemClick(index);
+  }
+
+  // Which image sits under this point? Planes are bent along an arc, so undo
+  // each one's rotation before testing the point against its bounds.
+  mediaIndexAt(clientX: number, clientY: number) {
+    if (!this.medias?.length) return -1;
+    const rect = this.container.getBoundingClientRect();
+    const worldX =
+      ((clientX - rect.left) / rect.width - 0.5) * this.viewport.width;
+    const worldY =
+      -((clientY - rect.top) / rect.height - 0.5) * this.viewport.height;
+
+    let best = -1;
+    let bestDistance = Infinity;
+    this.medias.forEach((media, i) => {
+      const dx = worldX - media.plane.position.x;
+      const dy = worldY - media.plane.position.y;
+      const a = -media.plane.rotation.z;
+      const localX = dx * Math.cos(a) - dy * Math.sin(a);
+      const localY = dx * Math.sin(a) + dy * Math.cos(a);
+      if (
+        Math.abs(localX) <= media.plane.scale.x / 2 &&
+        Math.abs(localY) <= media.plane.scale.y / 2
+      ) {
+        const d = localX * localX + localY * localY;
+        if (d < bestDistance) {
+          bestDistance = d;
+          best = i;
+        }
+      }
+    });
+    // Items are duplicated for the seamless loop; map back to the real one.
+    const count = this.mediasImages.length / 2;
+    return best < 0 ? -1 : best % count;
   }
 
   onWheel(e: WheelEvent) {
@@ -620,8 +721,13 @@ const CircularGallery = ({
   borderRadius = 0.05,
   scrollSpeed = 2,
   scrollEase = 0.05,
+  onItemClick,
 }: CircularGalleryProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  // Kept in a ref so a changing handler doesn't tear down and rebuild the
+  // whole WebGL scene on every render.
+  const clickRef = useRef(onItemClick);
+  clickRef.current = onItemClick;
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -640,6 +746,7 @@ const CircularGallery = ({
       font,
       scrollSpeed,
       scrollEase,
+      onItemClick: (index) => clickRef.current?.(index),
     });
 
     return () => {
@@ -656,10 +763,14 @@ const CircularGallery = ({
         overflow: "hidden",
         cursor: "grab",
         touchAction: "pan-y",
+        // These feed the WebGL captions via getComputedStyle. The tokens keep
+        // them tied to the site's type, so a font change propagates here too.
+        // fontSize is texture RESOLUTION only — display size comes from the
+        // 0.075 factor in Title — so leaving it high just buys sharper glyphs.
         fontWeight: 400,
-        fontSize: "28px",
-        fontFamily: '"Instrument Serif", Georgia, serif',
-        color: "#1b1b1b",
+        fontSize: "26px",
+        fontFamily: "var(--font-sans)",
+        color: "var(--muted)",
       }}
     />
   );

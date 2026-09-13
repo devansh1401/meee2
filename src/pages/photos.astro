@@ -1,34 +1,76 @@
 ---
 import Base from "../layouts/Base.astro";
-import { CircularGallery } from "../components/CircularGallery";
+import PhotoGallery from "../components/PhotoGallery";
 
-// Placeholder photos — replace with your own: drop images into public/photos/
-// and change these entries to { image: "/photos/your-photo.jpg", text: "caption" }.
+// Ordered to alternate bright and dark as you drag round. The carousel crops
+// every image to a 7:9 portrait plane and can fill ~1400x1800 device pixels on
+// a retina screen, so these files are pre-cropped to 7:9 and exported at
+// exactly that — anything smaller gets visibly upscaled.
+//
+// Opening a photo shows this same file. Most were shot at 3:4, which the 7:9
+// crop trims by ~3.6% — no one would see the difference, so a second copy
+// isn't worth carrying. `full` is the exception hatch: kashmir is the one
+// landscape frame, where the crop takes 42% of the width, so it keeps an
+// uncropped version for the viewer.
 const photos = [
-  { image: "https://picsum.photos/seed/11/900/1200", text: "placeholder one" },
-  { image: "https://picsum.photos/seed/22/900/1200", text: "placeholder two" },
-  { image: "https://picsum.photos/seed/33/900/1200", text: "placeholder three" },
-  { image: "https://picsum.photos/seed/44/900/1200", text: "placeholder four" },
-  { image: "https://picsum.photos/seed/55/900/1200", text: "placeholder five" },
-  { image: "https://picsum.photos/seed/66/900/1200", text: "placeholder six" },
+  { image: "/photos/stage.jpg", text: "trance" },
+  { image: "/photos/nesting.jpg", text: "nesting" },
+  { image: "/photos/karting.jpg", text: "vroomm" },
+  { image: "/photos/hills.jpg", text: "almost" },
+  { image: "/photos/ghats.jpg", text: "the ghats" },
+  {
+    image: "/photos/valley.jpg",
+    text: "kashmir",
+    full: "/photos/full/valley.jpg",
+  },
+  { image: "/photos/street-dog.jpg", text: "off duty" },
+  { image: "/photos/geese.jpg", text: "geeseee" },
+  { image: "/photos/night-street.jpg", text: "uhmmm" },
+  { image: "/photos/tea.jpg", text: "chaii" },
 ];
 ---
 
 <Base title="photos — devansh kukreja">
   <h1>photos</h1>
-  <p class="page-intro">moments i captured. drag to wander.</p>
+  <p class="page-intro">moments i captured. drag to wander, tap to open.</p>
 
-  <div class="gallery-bleed">
-    <CircularGallery client:load items={photos} bend={3} borderRadius={0.05} scrollEase={0.05} />
+  <div class="gallery-clip">
+    <div class="gallery-bleed">
+      <PhotoGallery client:load items={photos} />
+    </div>
   </div>
 </Base>
 
 <style>
-  /* Break out of the text column: the gallery gets the full viewport width. */
-  .gallery-bleed {
+  /* The gallery sizes its planes to 60% of the canvas height and centres them,
+     so the canvas always carries an empty band above and below the photos.
+     Overlapping that band onto the intro would put a drag-handling canvas on
+     top of the text, so instead the outer box clips it: the inner canvas is
+     taller than what's shown and sits shifted up, and the overflow is cut. */
+  .gallery-clip {
+    position: relative;
     width: 100vw;
     margin-left: calc(50% - 50vw);
-    height: 62vh;
-    min-height: 340px;
+    height: 52vh;
+    min-height: 300px;
+    overflow: hidden;
+  }
+
+  /* The empty band is always 20% of the canvas height, so a canvas at 125% of
+     the visible box lifted by the full 25% would strip that band exactly —
+     but that leaves the centre photo flush against the top edge. Lifting 21%
+     instead keeps a 4% margin above it. Both numbers are ratios rather than
+     fixed offsets so they hold at any viewport height, and `top` is used
+     rather than a negative margin because percentage margins resolve against
+     width, not height. */
+  .gallery-bleed {
+    position: relative;
+    width: 100%;
+    height: 125%;
+    top: -21%;
+  }
+
+  .page-intro {
+    margin-bottom: 1rem;
   }
 </style>
