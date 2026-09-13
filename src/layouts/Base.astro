@@ -1,11 +1,10 @@
 ---
 import { ClientRouter } from "astro:transitions";
 import MusicToggle from "../components/MusicToggle.astro";
-import Billi from "../components/Billi.astro";
-import "@fontsource/instrument-serif";
-import "@fontsource/instrument-serif/400-italic.css";
-import "@fontsource-variable/newsreader";
-import "@fontsource-variable/newsreader/wght-italic.css";
+// Weight axis only. The site sets no italics anywhere, so the italic file
+// would be dead weight, and the optical-size axis earns nothing at a single
+// text size.
+import "@fontsource-variable/inter/wght.css";
 import "../styles/global.css";
 
 interface Props {
@@ -15,7 +14,7 @@ interface Props {
 
 const {
   title,
-  description = "devansh kukreja — software engineer. projects, work, and writing.",
+  description = "devansh kukreja — software engineer. work and writing.",
 } = Astro.props;
 const path = Astro.url.pathname;
 const isHome = path === "/";
@@ -31,22 +30,17 @@ const isHome = path === "/";
     <ClientRouter />
   </head>
   <body>
-    <header class="site-header" data-home={isHome ? "" : undefined}>
+    <header class="site-header">
       {
+        /* The nav lives on the home page only; inner pages get a back link.
+           No name here — the home page's <h1> already carries it. */
         isHome ? (
-          <Fragment>
-            <a class="name" href="/">devansh kukreja</a>
-            <nav>
-              <a href="/work" aria-current={path.startsWith("/work") ? "page" : undefined}>work</a>
-              <a href="/projects" aria-current={path.startsWith("/projects") ? "page" : undefined}>projects</a>
-              <a href="/photos" aria-current={path.startsWith("/photos") ? "page" : undefined}>photos</a>
-              <a href="/writing" aria-current={path.startsWith("/writing") ? "page" : undefined}>writing</a>
-              <a href="/guestbook" aria-current={path.startsWith("/guestbook") ? "page" : undefined}>guestbook</a>
-              <MusicToggle />
-            </nav>
-          </Fragment>
+          <nav>
+            <a href="/work">work</a>
+            <a href="/writing">writing</a>
+          </nav>
         ) : (
-          <a class="back-link" href="/" data-back aria-label="go back">← back</a>
+          <a class="back-link" href="/" data-back aria-label="go back">back</a>
         )
       }
     </header>
@@ -54,12 +48,26 @@ const isHome = path === "/";
       <slot />
     </main>
     <footer class="site-footer">
-      <a href="mailto:kukrejadevansh14@gmail.com">email</a>
-      <a href="https://github.com/devansh1401">github</a>
-      <a href="https://x.com/itssdevk">x</a>
-      <a href="https://www.linkedin.com/in/devansh-kukreja/">linkedin</a>
+      {
+        /* Home already lists the social links under "elsewhere", so its footer
+           carries the side quests instead. Inner pages have no other social
+           links, so they keep the row. */
+        isHome ? (
+          <Fragment>
+            <a href="/guestbook">guestbook</a>
+            <a href="/photos">photos</a>
+          </Fragment>
+        ) : (
+          <Fragment>
+            <a href="mailto:kukrejadevansh14@gmail.com">email</a>
+            <a href="https://github.com/devansh1401">github</a>
+            <a href="https://x.com/itssdevk">x</a>
+            <a href="https://www.linkedin.com/in/devansh-kukreja/">linkedin</a>
+          </Fragment>
+        )
+      }
+      <MusicToggle />
     </footer>
-    <Billi />
     <script>
       // The inner-page back button. It's a real <a href="/"> so it always
       // works and degrades to "home" without JS. Once the visitor has moved
