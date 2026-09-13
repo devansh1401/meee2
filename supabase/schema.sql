@@ -1,20 +1,18 @@
 -- Guestbook backend schema for the personal site.
 --
--- Privacy model (enforced entirely by this SQL):
---   * The base table `public.guestbook` stores the FULL record for every
---     signature: the real Google display_name and email, even for notes the
---     signer marked anonymous. RLS is enabled and there is NO anon/public
---     SELECT policy, so the anon role can never read raw rows.
---   * The public read surface is the view `public.guestbook_public`, which
---     exposes only id/created_at/message and a computed `name` that collapses
---     to 'Anonymous' when the note is anonymous. The view is a plain
---     (SECURITY DEFINER) view owned by postgres, so it reads the base table
---     with the owner's privileges and bypasses the base table's RLS -- but it
---     only ever selects the safe, non-identifying columns.
---   * The base table has NO select/delete/update policy, so no one can read raw
---     rows, delete, or edit through the API — it is insert-only. Moderation
---     (seeing who's behind an anonymous note, deleting spam) is done from the
---     Supabase dashboard, which uses the service role and bypasses RLS.
+-- How it works:
+--   * Anyone can leave a note — no sign-in. A note is just a message and an
+--     optional name; leave the name blank and it shows as 'Anonymous'.
+--   * Writes do NOT go through this API. The base table has no insert policy and
+--     no grants, so the public anon key cannot write to it at all. The only way
+--     in is the `sign-guestbook` Edge Function, which verifies a Cloudflare
+--     Turnstile token first and then inserts with the service role. That is what
+--     makes the bot check meaningful — bypassing the widget is not possible,
+--     because the table itself refuses direct inserts.
+--   * Reads go through the `guestbook_public` view, which is the only thing the
+--     public may select.
+--   * Nothing is ever auto-deleted; the site just displays the latest N. Delete
+--     spam yourself from the Supabase dashboard, which bypasses RLS.
 --
 -- Safe to paste into the Supabase SQL editor; re-runnable.
 
@@ -29,19 +27,36 @@ create table if not exists public.guestbook (
   email        text,
   avatar_url   text,
   is_anonymous boolean     not null    default false,
-  user_id      uuid        not null    references auth.users(id) on delete cascade,
+  user_id      uuid,
   constraint guestbook_message_length_chk
     check (length(trim(message)) between 1 and 280)
 );
 
--- For tables created before avatar_url existed: add it if missing.
+-- Migrations for tables created by earlier versions of this file.
 alter table public.guestbook add column if not exists avatar_url text;
+-- Sign-in is gone, so there's no auth user behind a note any more.
+alter table public.guestbook alter column user_id drop not null;
+do $$
+begin
+  if exists (
+    select 1 from information_schema.table_constraints
+    where constraint_name = 'guestbook_user_id_fkey'
+      and table_name = 'guestbook'
+  ) then
+    alter table public.guestbook drop constraint guestbook_user_id_fkey;
+  end if;
+end $$;
+
+-- Keep names short and tidy.
+alter table public.guestbook drop constraint if exists guestbook_display_name_length_chk;
+alter table public.guestbook add constraint guestbook_display_name_length_chk
+  check (display_name is null or length(display_name) <= 60);
 
 -- ---------------------------------------------------------------------------
--- Public read view: the ONLY thing anon/authenticated may read.
+-- Public read view: the ONLY thing the public may read.
 -- Plain (NOT security_invoker) view => runs as its owner (postgres) and can
--- read the base table past RLS, while exposing only safe columns. The real
--- display_name of an anonymous note is never selected.
+-- read the base table past RLS, while exposing only safe columns. A blank name
+-- becomes 'Anonymous'; the raw email / user_id are never selected.
 -- ---------------------------------------------------------------------------
 drop view if exists public.guestbook_public;
 create view public.guestbook_public as
@@ -49,9 +64,7 @@ create view public.guestbook_public as
     id,
     created_at,
     message,
-    case when is_anonymous then 'Anonymous' else display_name end as name,
-    -- Anonymous notes expose no avatar (same as name) — keeps them unidentifiable.
-    case when is_anonymous then null else avatar_url end as avatar_url
+    coalesce(nullif(trim(display_name), ''), 'Anonymous') as name
   from public.guestbook
   order by created_at desc;
 
@@ -62,20 +75,11 @@ alter view public.guestbook_public owner to postgres;
 -- ---------------------------------------------------------------------------
 alter table public.guestbook enable row level security;
 
--- INSERT: any authenticated user may sign, but only as themselves.
+-- No policies at all: with RLS on and nothing granted, the anon/authenticated
+-- roles can neither read nor write the base table. The Edge Function uses the
+-- service role, which bypasses RLS. These drops clean up policies from earlier
+-- versions of this file (Google-sign-in era).
 drop policy if exists guestbook_insert_authenticated on public.guestbook;
-create policy guestbook_insert_authenticated
-  on public.guestbook
-  for insert
-  to authenticated
-  with check (user_id = auth.uid());
-
--- No SELECT / DELETE / UPDATE policies exist for the base table, so nothing can
--- read raw rows (real names/emails), delete, or edit notes through the API — the
--- base table is effectively insert-only. Moderation (viewing who's behind an
--- anonymous note, deleting spam) is done from the Supabase dashboard, which uses
--- the service role and bypasses RLS. These drops clean up the owner-scoped
--- policies used by an earlier version, if present.
 drop policy if exists guestbook_select_owner on public.guestbook;
 drop policy if exists guestbook_delete_owner on public.guestbook;
 
@@ -85,11 +89,6 @@ drop policy if exists guestbook_delete_owner on public.guestbook;
 -- Everyone reads through the safe view.
 grant select on public.guestbook_public to anon, authenticated;
 
--- Authenticated users may only INSERT (sign the book). No API-level select or
--- delete for anyone — those happen in the dashboard. Revoke select/delete in
--- case an earlier version granted them.
-grant insert on public.guestbook to authenticated;
-revoke select, delete on public.guestbook from authenticated;
-
--- Belt-and-suspenders: ensure anon holds no privileges on the base table.
-revoke all on public.guestbook from anon;
+-- Nobody writes or reads the base table over the API. Inserts happen only in
+-- the Edge Function via the service role.
+revoke all on public.guestbook from anon, authenticated;
